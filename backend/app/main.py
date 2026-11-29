@@ -121,6 +121,7 @@ from app.routers.super_admin import dashboard_router, tenants_router  # noqa: E4
 from app.routers.viajes import public_router as viajes_public_router  # noqa: E402
 from app.routers.viajes import router as viajes_router  # noqa: E402
 from app.websocket.handlers import handle_websocket  # noqa: E402
+from app.routers import mantenimiento_catalogo  # noqa: E402
 
 # Cargar variables de entorno
 load_dotenv()
@@ -250,9 +251,11 @@ app.include_router(tenants_router)
 app.include_router(geo.router)
 
 # ============================================
-# ROUTER DE NEUMATICOS: ya incluido en propietario_router
-# (eliminado include_router duplicado en R16 - deuda A5)
+# ROUTER DE mantenimiento NEUMATICOS: 
+
 # ============================================
+app.include_router(mantenimiento_catalogo.router)
+
 
 # ============================================
 # ROUTERS DE EMPLEADO
@@ -296,6 +299,7 @@ app.include_router(catalogo.router)
 app.include_router(comercio.router)
 app.include_router(verificacion.router)
 app.include_router(viajes.router)
+
 
 logger.info("Todos los routers registrados")
 
