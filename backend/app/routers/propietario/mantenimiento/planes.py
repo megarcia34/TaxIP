@@ -11,7 +11,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select, desc, func, and_
 from uuid import UUID
-from typing import Optional
+from typing import Optional, List
 
 from app.database import get_db
 from app.dependencies import get_propietario_id, get_current_user
@@ -323,3 +323,45 @@ async def asignar_plan(
         fallidos=fallidos,
         errores=errores,
     )
+
+@router.get("/{plan_id}/items", response_model=List[PlanItemResponse])
+async def listar_items(
+    plan_id: UUID,
+    propietario_id: UUID = Depends(get_propietario_id),
+    current_user: tuple = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """Lista los items de un plan."""
+    _, control_base_id, _, _ = current_user
+    await _verificar_plan_propietario(db, plan_id, propietario_id, control_base_id)
+
+    query = select(MantenimientoPlanItem).where(
+        MantenimientoPlanItem.plan_id == plan_id,
+    ).order_by(MantenimientoPlanItem.created_at)
+
+    items = (await db.execute(query)).scalars().all()
+
+    result = []
+    for item in items:
+        componente = await db.scalar(
+            select(MantenimientoCatalogoComponente).where(
+                MantenimientoCatalogoComponente.id == item.componente_id
+            )
+        )
+        result.append(PlanItemResponse(
+            id=item.id,
+            plan_id=item.plan_id,
+            componente_id=item.componente_id,
+            componente_nombre=componente.nombre if componente else "",
+            control_id=item.control_id,
+            intervalo_km=item.intervalo_km,
+            intervalo_dias=item.intervalo_dias,
+            intervalo_meses=item.intervalo_meses,
+            prioridad=item.prioridad,
+            criticidad=item.criticidad,
+            obligatorio=item.obligatorio,
+            instrucciones=item.instrucciones,
+            created_at=item.created_at,
+        ))
+
+    return result
