@@ -6,6 +6,8 @@ Endpoints:
 - POST   /planes                       crear plan
 - POST   /planes/{plan_id}/items       agregar item al plan
 - POST   /planes/{plan_id}/asignar     asignar plan a vehiculo(s)
+- GET    /planes/{plan_id}/items       listar items
+- POST   /planes/generar-base/{vehiculo_id}  crear plan base y asignarlo
 """
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -20,6 +22,7 @@ from app.models.fleet import (
     MantenimientoPlanItem,
     MantenimientoPlanVehiculo,
     MantenimientoCatalogoComponente,
+    MantenimientoCatalogoSubsistema,
     Vehiculo,
     PropietarioVehiculo,
 )
@@ -82,7 +85,6 @@ async def listar_planes(
     )
 
     if vehiculo_id:
-        # Filtrar planes asignados a ese vehiculo
         subq = (
             select(MantenimientoPlanVehiculo.plan_id)
             .where(
@@ -101,7 +103,6 @@ async def listar_planes(
     result = await db.execute(query)
     planes = result.scalars().all()
 
-    # Contar items y vehiculos por plan
     items = []
     for plan in planes:
         items_count = await db.scalar(
@@ -141,7 +142,6 @@ async def crear_plan(
     """Crea un nuevo plan de mantenimiento."""
     _, control_base_id, _, _ = current_user
 
-    # Verificar nombre unico
     existente = await db.scalar(
         select(MantenimientoPlan.id).where(
             MantenimientoPlan.control_base_id == control_base_id,
@@ -193,10 +193,8 @@ async def agregar_item(
     """Agrega un item a un plan existente."""
     _, control_base_id, _, _ = current_user
 
-    # Verificar plan
     await _verificar_plan_propietario(db, plan_id, propietario_id, control_base_id)
 
-    # Verificar componente
     componente = await db.scalar(
         select(MantenimientoCatalogoComponente).where(
             MantenimientoCatalogoComponente.id == data.componente_id,
@@ -209,7 +207,6 @@ async def agregar_item(
             detail="Componente no encontrado en el catalogo",
         )
 
-    # Crear item
     item = MantenimientoPlanItem(
         control_base_id=control_base_id,
         plan_id=plan_id,
@@ -256,7 +253,6 @@ async def asignar_plan(
     """Asigna un plan a uno o mas vehiculos del propietario."""
     _, control_base_id, _, _ = current_user
 
-    # Verificar plan
     await _verificar_plan_propietario(db, plan_id, propietario_id, control_base_id)
 
     asignados = 0
@@ -265,7 +261,6 @@ async def asignar_plan(
 
     for vehiculo_id in data.vehiculo_ids:
         try:
-            # Verificar que el vehiculo pertenece al propietario
             vehiculo = await db.scalar(
                 select(Vehiculo)
                 .join(PropietarioVehiculo, PropietarioVehiculo.vehiculo_id == Vehiculo.id)
@@ -283,7 +278,6 @@ async def asignar_plan(
                 })
                 continue
 
-            # Verificar si ya esta asignado
             existente = await db.scalar(
                 select(MantenimientoPlanVehiculo).where(
                     MantenimientoPlanVehiculo.control_base_id == control_base_id,
@@ -297,7 +291,6 @@ async def asignar_plan(
                     asignados += 1
                 continue
 
-            # Crear asignacion
             asignacion = MantenimientoPlanVehiculo(
                 control_base_id=control_base_id,
                 plan_id=plan_id,
@@ -323,6 +316,7 @@ async def asignar_plan(
         fallidos=fallidos,
         errores=errores,
     )
+
 
 @router.get("/{plan_id}/items", response_model=List[PlanItemResponse])
 async def listar_items(
@@ -365,3 +359,144 @@ async def listar_items(
         ))
 
     return result
+
+
+# ============================================================
+# NUEVO ENDPOINT: GENERAR PLAN BASE (corregido)
+# ============================================================
+@router.post("/generar-base/{vehiculo_id}", response_model=PlanResponse, status_code=201)
+async def generar_plan_base(
+    vehiculo_id: UUID,
+    propietario_id: UUID = Depends(get_propietario_id),
+    current_user: tuple = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """
+    Genera un 'Plan Estándar' con los 10 componentes de la infografia
+    y lo asigna al vehiculo.
+    Si el componente no existe en el catalogo, lo crea automaticamente.
+    """
+    _, control_base_id, _, _ = current_user
+
+    # 1. Verificar que el vehiculo pertenece al propietario
+    vehiculo = await db.scalar(
+        select(Vehiculo)
+        .join(PropietarioVehiculo, PropietarioVehiculo.vehiculo_id == Vehiculo.id)
+        .where(
+            Vehiculo.id == vehiculo_id,
+            PropietarioVehiculo.propietario_id == propietario_id,
+            PropietarioVehiculo.activo == True,
+        )
+    )
+    if not vehiculo:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Vehiculo no encontrado o no pertenece al propietario",
+        )
+
+    # 2. Verificar si ya tiene un plan base
+    nombre_plan = f"Plan Base - {vehiculo.patente}"
+    plan_existente = await db.scalar(
+        select(MantenimientoPlan).where(
+            MantenimientoPlan.control_base_id == control_base_id,
+            MantenimientoPlan.propietario_id == propietario_id,
+            MantenimientoPlan.nombre == nombre_plan,
+        )
+    )
+    
+    if plan_existente:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="El vehículo ya tiene un Plan Base generado.",
+        )
+
+    # 3. Crear el Plan
+    plan = MantenimientoPlan(
+        control_base_id=control_base_id,
+        propietario_id=propietario_id,
+        nombre=nombre_plan,
+        tipo="preventivo",
+        descripcion="Plan estandar de fabrica generado automaticamente.",
+        activo=True,
+    )
+    db.add(plan)
+    await db.flush()  # Para obtener el plan.id
+
+    # 4. Crear los items
+    items_base = [
+        {"nombre": "Aceite y filtro de motor", "km": 10000, "dias": None},
+        {"nombre": "Filtro de aire", "km": 20000, "dias": None},
+        {"nombre": "Filtro de combustible", "km": 20000, "dias": None},
+        {"nombre": "Filtro de habitáculo", "km": 15000, "dias": None},
+        {"nombre": "Pastillas de freno delanteras", "km": 30000, "dias": None},
+        {"nombre": "Pastillas de freno traseras", "km": 30000, "dias": None},
+        {"nombre": "Batería", "km": None, "dias": 1095}, # 3 años
+        {"nombre": "Bujías", "km": 30000, "dias": None},
+        {"nombre": "Amortiguadores delanteros", "km": 80000, "dias": None},
+        {"nombre": "Cubiertas", "km": 40000, "dias": None},
+    ]
+
+    for item_data in items_base:
+        # Buscar componente con búsqueda flexible (ilike)
+        componente = await db.scalar(
+            select(MantenimientoCatalogoComponente).where(
+                MantenimientoCatalogoComponente.nombre.ilike(f"%{item_data['nombre']}%"),
+                MantenimientoCatalogoComponente.activo == True
+            )
+        )
+        
+        # Si no existe, crearlo en el catálogo
+        if not componente:
+            subsistema = await db.scalar(
+                select(MantenimientoCatalogoSubsistema).limit(1)
+            )
+            if not subsistema:
+                continue # No podemos crear sin subsistema
+
+            componente = MantenimientoCatalogoComponente(
+                subsistema_id=subsistema.id,
+                nombre=item_data['nombre'],
+                descripcion="Creado automaticamente por Plan Base",
+                activo=True,
+            )
+            db.add(componente)
+            await db.flush()
+
+        # Agregar el item al plan
+        plan_item = MantenimientoPlanItem(
+            control_base_id=control_base_id,
+            plan_id=plan.id,
+            componente_id=componente.id,
+            intervalo_km=item_data["km"],
+            intervalo_dias=item_data["dias"],
+            prioridad="media",
+            criticidad="importante",
+            obligatorio=True,
+        )
+        db.add(plan_item)
+
+    # 5. Asignar el plan al vehiculo
+    asignacion = MantenimientoPlanVehiculo(
+        control_base_id=control_base_id,
+        plan_id=plan.id,
+        vehiculo_id=vehiculo_id,
+        activo=True,
+    )
+    db.add(asignacion)
+
+    await db.commit()
+    await db.refresh(plan)
+
+    # 6. Retornar el plan
+    return PlanResponse(
+        id=plan.id,
+        nombre=plan.nombre,
+        tipo=plan.tipo,
+        descripcion=plan.descripcion,
+        umbrales_override=plan.umbrales_override,
+        activo=plan.activo,
+        items_count=len(items_base),
+        vehiculos_count=1,
+        created_at=plan.created_at,
+        updated_at=plan.updated_at,
+    )

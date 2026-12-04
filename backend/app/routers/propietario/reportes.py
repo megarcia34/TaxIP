@@ -170,54 +170,105 @@ async def exportar_gastos_excel(
 @router.get("/reportes/mantenimientos/csv")
 async def exportar_mantenimientos_csv(
     vehiculo_id: Optional[UUID] = None,
+    estado: Optional[str] = None,
     propietario_id: UUID = Depends(get_propietario_id),
     current_user: tuple = Depends(get_current_user),
     db: AsyncSession = Depends(get_db)
 ):
-    """Exportar mantenimientos a CSV"""
-    query = text("""
-        SELECT 
-            m.fecha_servicio as fecha,
-            v.patente as vehiculo,
-            m.tipo_servicio as servicio,
-            m.taller_nombre as taller,
-            m.costo as costo,
-            m.kilometraje as km,
-            m.observaciones as observaciones
-        FROM fleet.mantenimiento_vehiculo m
-        JOIN fleet.vehiculo v ON v.id = m.vehiculo_id
-        WHERE m.propietario_id = :propietario_id
-    """)
-    params = {"propietario_id": propietario_id}
-    
+    """
+    Exportar vencimientos de mantenimiento a CSV.
+
+    Reemplaza el export legacy (mantenimiento_vehiculo) por mantenimiento_vencimiento.
+    """
+    from app.models.fleet import (
+        MantenimientoVencimiento,
+        MantenimientoPlanItem,
+        MantenimientoCatalogoComponente,
+        Vehiculo,
+        PropietarioVehiculo,
+    )
+    from sqlalchemy import select, desc, and_
+
+    _, control_base_id, _, _ = current_user
+
+    # Query de vencimientos
+    query = (
+        select(MantenimientoVencimiento)
+        .join(Vehiculo, Vehiculo.id == MantenimientoVencimiento.vehiculo_id)
+        .join(PropietarioVehiculo, PropietarioVehiculo.vehiculo_id == Vehiculo.id)
+        .where(
+            MantenimientoVencimiento.control_base_id == control_base_id,
+            MantenimientoVencimiento.vigente == True,
+            PropietarioVehiculo.propietario_id == propietario_id,
+            PropietarioVehiculo.activo == True,
+        )
+    )
+
     if vehiculo_id:
-        query = text(query.text + " AND m.vehiculo_id = :vehiculo_id")
-        params["vehiculo_id"] = vehiculo_id
-    
-    query = text(query.text + " ORDER BY m.fecha_servicio DESC")
-    
-    result = await db.execute(query, params)
-    rows = result.all()
-    
+        query = query.where(MantenimientoVencimiento.vehiculo_id == vehiculo_id)
+    if estado:
+        query = query.where(MantenimientoVencimiento.estado == estado)
+
+    query = query.order_by(
+        desc(MantenimientoVencimiento.estado == "vencido"),
+        desc(MantenimientoVencimiento.estado == "critico"),
+        desc(MantenimientoVencimiento.estado == "proximo"),
+        MantenimientoVencimiento.fecha_proximo.asc().nullslast(),
+    )
+
+    result = await db.execute(query)
+    vencimientos = result.scalars().all()
+
+    # Generar CSV
     output = io.StringIO()
     writer = csv.writer(output)
-    writer.writerow(["Fecha", "Vehículo", "Servicio", "Taller", "Costo", "Kilometraje", "Observaciones"])
-    
-    for row in rows:
+    writer.writerow([
+        "Patente",
+        "Componente",
+        "Estado",
+        "Km Actual",
+        "Km Proximo",
+        "Fecha Proximo",
+        "Vigente",
+        "Calculado En",
+    ])
+
+    for v in vencimientos:
+        # Vehiculo
+        vehiculo = await db.scalar(
+            select(Vehiculo).where(Vehiculo.id == v.vehiculo_id)
+        )
+        # Plan item -> componente
+        plan_item = await db.scalar(
+            select(MantenimientoPlanItem).where(
+                MantenimientoPlanItem.id == v.plan_item_id
+            )
+        )
+        componente = None
+        if plan_item:
+            componente = await db.scalar(
+                select(MantenimientoCatalogoComponente).where(
+                    MantenimientoCatalogoComponente.id == plan_item.componente_id
+                )
+            )
+
         writer.writerow([
-            row[0].strftime("%d/%m/%Y") if row[0] else "",
-            row[1] or "",
-            row[2] or "",
-            row[3] or "",
-            f"{row[4]:.2f}" if row[4] else "",
-            row[5] or "",
-            row[6] or ""
+            vehiculo.patente if vehiculo else "",
+            componente.nombre if componente else "",
+            v.estado,
+            float(v.km_actual) if v.km_actual else "",
+            float(v.km_proximo) if v.km_proximo else "",
+            v.fecha_proximo.strftime("%d/%m/%Y") if v.fecha_proximo else "",
+            "Si" if v.vigente else "No",
+            v.calculado_en.strftime("%d/%m/%Y %H:%M") if v.calculado_en else "",
         ])
-    
+
     return Response(
         content=output.getvalue(),
         media_type="text/csv",
-        headers={"Content-Disposition": f"attachment; filename=mantenimientos_{datetime.now().strftime('%Y%m%d')}.csv"}
+        headers={
+            "Content-Disposition": f"attachment; filename=vencimientos_mantenimiento_{datetime.now().strftime('%Y%m%d')}.csv"
+        }
     )
 
 

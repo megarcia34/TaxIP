@@ -5,7 +5,7 @@ import { useParams, useRouter, useSearchParams } from 'next/navigation'
 import { Button } from '@/components/ui/button'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { toast } from 'sonner'
-import { ArrowLeft, Loader2, RefreshCw, CircleDot, FileText, AlertTriangle, CheckCircle } from 'lucide-react'
+import { ArrowLeft, Loader2, RefreshCw, CircleDot, FileText, AlertTriangle, CheckCircle, Wrench } from 'lucide-react'
 import Link from 'next/link'
 import { useAuth } from '@/hooks/useAuth'
 import { useVehiculo } from '@/hooks/useVehiculos'
@@ -14,7 +14,6 @@ import { propietarioReportesAPI } from '@/lib/api'
 import { ResumenEjecutivo } from '@/components/propietario/ResumenEjecutivo'
 import { NeumaticosEnDetalle } from '@/components/propietario/neumaticos/NeumaticosEnDetalle'
 import { DocumentosVehiculo } from '@/components/propietario/documentos/DocumentosVehiculo'
-import { MantenimientosVehiculo } from '@/components/propietario/mantenimientos/MantenimientosVehiculo'
 import { useNeumaticos } from '@/hooks/useNeumaticos'
 
 const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
@@ -47,25 +46,24 @@ export default function VehiculoDetallePage() {
 
   const propietarioId = propietario_id
 
-  // ✅ Validar ID
+  // Validar ID
   const isValidId = vehiculoId && UUID_REGEX.test(vehiculoId)
 
-  // ✅ Hooks
+  // Hooks
   const { data: vehiculo, isLoading: loadingVehiculo } = useVehiculo(isValidId ? vehiculoId : undefined)
   const { activos, loading: loadingNeumaticos, recargar: recargarNeumaticos } = useNeumaticos(
     isValidId ? vehiculoId : undefined
   )
   
-  // ✅ Hook para el estado completo del vehículo
   const { data: estadoVehiculo, isLoading: loadingEstado, refetch: refetchEstado } = useEstadoVehiculo(
     isValidId ? vehiculoId : undefined
   )
 
-  // ✅ Verificar si la configuración está completa
+  // Verificar si la configuración está completa
   const configuracionCompleta = estadoVehiculo?.configuracion_completa || false
   const mostrarBanner = vehiculo && !configuracionCompleta
 
-  // ✅ Datos para el banner
+  // Datos para el banner
   const faltanNeumaticos = estadoVehiculo?.neumaticos?.completo === false
   const faltanDocumentos = estadoVehiculo?.documentos?.completo === false
   const faltanMantenimientos = estadoVehiculo?.mantenimientos?.completo === false
@@ -121,14 +119,14 @@ export default function VehiculoDetallePage() {
     }
   }, [vehiculoId, periodo])
 
-  // ✅ Función para recargar todo
+  // Función para recargar todo
   const handleRecargar = () => {
     cargarResumen()
     refetchEstado()
     recargarNeumaticos(vehiculoId)
   }
 
-  // ✅ Si el ID no es válido
+  // Si el ID no es válido
   if (!isValidId) {
     return (
       <div className="flex justify-center items-center min-h-[400px]">
@@ -205,7 +203,7 @@ export default function VehiculoDetallePage() {
         </div>
       </div>
 
-      {/* ✅ Banner - Estado del vehículo */}
+      {/* Banner - Estado del vehículo */}
       {mostrarBanner ? (
         <div className="bg-yellow-50 border border-yellow-200 rounded-lg p-4 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
           <div className="flex items-start gap-3">
@@ -266,23 +264,21 @@ export default function VehiculoDetallePage() {
                   <span className={faltanMantenimientos ? 'text-yellow-700' : 'text-green-700'}>
                     Mantenimientos {faltanMantenimientos ? '(Ninguno registrado)' : `(${estadoVehiculo?.mantenimientos?.total || 0} registrados)`}
                   </span>
-                  {faltanMantenimientos && (
-                    <Button
-                      size="sm"
-                      variant="outline"
-                      className="h-6 px-2 text-xs border-yellow-300 text-yellow-700 hover:bg-yellow-100"
-                      onClick={() => setActiveTab('mantenimientos')}
-                    >
-                      Registrar
-                    </Button>
-                  )}
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    className="h-6 px-2 text-xs border-yellow-300 text-yellow-700 hover:bg-yellow-100"
+                    onClick={() => router.push(`/dashboard-propietario/mantenimiento/${vehiculoId}`)}
+                  >
+                    Ver Plan
+                  </Button>
                 </div>
+
               </div>
             </div>
           </div>
         </div>
       ) : (
-        /* ✅ Banner de éxito - Vehículo habilitado */
         vehiculo && configuracionCompleta && (
           <div className="bg-green-50 border border-green-200 rounded-lg p-4">
             <div className="flex items-start gap-3">
@@ -358,8 +354,23 @@ export default function VehiculoDetallePage() {
           )}
         </TabsContent>
 
+        {/* Pestaña de Mantenimientos (reemplazada) */}
         <TabsContent value="mantenimientos" className="mt-4">
-          <MantenimientosVehiculo vehiculoId={vehiculoId} />
+           <div className="bg-white border rounded-lg p-8 text-center shadow-sm">
+             <Wrench className="h-12 w-12 mx-auto text-primary mb-4" />
+             <h3 className="text-xl font-bold text-gray-900 mb-2">Plan de Mantenimiento del Vehículo</h3>
+             <p className="text-muted-foreground max-w-md mx-auto mb-6">
+               El mantenimiento ahora cuenta con un panel completo (Control Diario, Estándar, Preventivo, Correctivo e Historial).
+             </p>
+             <Button 
+                size="lg"
+                className="bg-primary hover:bg-primary/90 text-white"
+                onClick={() => router.push(`/dashboard-propietario/mantenimiento/${vehiculoId}`)}
+             >
+               <Wrench className="h-5 w-5 mr-2" />
+               Abrir Plan de Mantenimiento
+             </Button>
+           </div>
         </TabsContent>
       </Tabs>
     </div>
