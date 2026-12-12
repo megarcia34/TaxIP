@@ -29,6 +29,9 @@ import Paso4Screen from './src/screens/registro/Paso4Screen';
 import Paso5Screen from './src/screens/registro/Paso5Screen';
 import Paso6Screen from './src/screens/registro/Paso6Screen';
 
+// Cobros
+import CobroScreen from './src/screens/app/CobroScreen';
+
 const Stack = createNativeStackNavigator();
 
 export default function App() {
@@ -60,6 +63,7 @@ export default function App() {
           <Stack.Screen name="ViajeCalle" component={ViajeCalleScreen} />
           <Stack.Screen name="ViajeDetalle" component={ViajeDetalleScreen} />
           <Stack.Screen name="GestionViajes" component={GestionViajesScreen} />
+          <Stack.Screen name="Cobro" component={CobroScreen} />
           <Stack.Screen name="Paso1" component={Paso1Screen} />
           <Stack.Screen name="Paso2" component={Paso2Screen} />
           <Stack.Screen name="Paso3" component={Paso3Screen} />
