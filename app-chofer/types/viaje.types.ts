@@ -378,6 +378,7 @@ export interface FinalizarViajeResponse {
   success: boolean;
   message: string;
   viaje_id: string;
+  propietario_id: string;
   precio_final: number;
   moneda: string;
   desglose: Record<string, unknown> | null;

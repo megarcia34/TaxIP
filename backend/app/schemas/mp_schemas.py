@@ -32,6 +32,7 @@ class MPCobroDirectoResponse(BaseModel):
     preference_id: str
     init_point: str
     sandbox_init_point: Optional[str] = None
+    qr_data: Optional[str] = None
     external_reference: str
     propietario_id: UUID
     mp_user_id: int

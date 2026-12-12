@@ -2,6 +2,7 @@ from datetime import datetime, timedelta, timezone
 import hashlib
 import hmac
 import json
+import uuid
 from typing import Any, Optional
 from urllib.parse import urlencode
 from uuid import UUID
@@ -14,13 +15,12 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.config import settings
 from app.models.payment import VinculacionMP
 
-
 MP_AUTH_URL = "https://auth.mercadopago.com.ar/authorization"
 MP_TOKEN_URL = "https://api.mercadopago.com/oauth/token"
 MP_USERS_ME_URL = "https://api.mercadopago.com/users/me"
 MP_PREFERENCES_URL = "https://api.mercadopago.com/checkout/preferences"
 MP_PAYMENTS_URL = "https://api.mercadopago.com/v1/payments"
-
+MP_ORDERS_URL = "https://api.mercadopago.com/v1/orders"
 
 class MercadoPagoError(Exception):
     def __init__(self, message: str, status_code: int = 400, payload: Optional[dict[str, Any]] = None):
@@ -29,22 +29,18 @@ class MercadoPagoError(Exception):
         self.status_code = status_code
         self.payload = payload or {}
 
-
 def _state_serializer() -> URLSafeTimedSerializer:
     return URLSafeTimedSerializer(secret_key=settings.SECRET_KEY, salt="taxip-mp-oauth-v1")
-
 
 def build_oauth_state(usuario_id: UUID) -> str:
     return _state_serializer().dumps({"usuario_id": str(usuario_id)})
 
-
-def parse_oauth_state(state: str, max_age_seconds: int = 900) -> UUID:
+def parse_oauth_state(state: str, max_age_seconds: int = 3600) -> UUID:
     try:
         data = _state_serializer().loads(state, max_age=max_age_seconds)
         return UUID(str(data["usuario_id"]))
     except (BadSignature, SignatureExpired, KeyError, ValueError) as exc:
         raise MercadoPagoError("Estado OAuth invalido o expirado", status_code=400) from exc
-
 
 def build_authorization_url(usuario_id: UUID) -> tuple[str, str]:
     client_id = settings.MP_CLIENT_ID or settings.MP_APP_ID
@@ -61,14 +57,11 @@ def build_authorization_url(usuario_id: UUID) -> tuple[str, str]:
     }
     return f"{MP_AUTH_URL}?{urlencode(params)}", state
 
-
 def _compute_expires_at(expires_in: Optional[int]) -> Optional[datetime]:
     if not expires_in:
         return None
-    # Guardamos en naive UTC alineado a TIMESTAMP WITHOUT TIME ZONE
     dt_utc = datetime.now(timezone.utc) + timedelta(seconds=int(expires_in))
     return dt_utc.replace(tzinfo=None)
-
 
 async def exchange_authorization_code(code: str) -> dict[str, Any]:
     client_id = settings.MP_CLIENT_ID or settings.MP_APP_ID
@@ -94,7 +87,6 @@ async def exchange_authorization_code(code: str) -> dict[str, Any]:
             )
         return data
 
-
 async def refresh_oauth_token(refresh_token: str) -> dict[str, Any]:
     client_id = settings.MP_CLIENT_ID or settings.MP_APP_ID
     payload = {
@@ -115,7 +107,6 @@ async def refresh_oauth_token(refresh_token: str) -> dict[str, Any]:
             )
         return data
 
-
 async def fetch_mp_user_profile(access_token: str) -> dict[str, Any]:
     headers = {"Authorization": f"Bearer {access_token}"}
     async with httpx.AsyncClient(timeout=15.0) as client:
@@ -123,7 +114,6 @@ async def fetch_mp_user_profile(access_token: str) -> dict[str, Any]:
         if resp.status_code >= 400:
             return {}
         return resp.json() if resp.content else {}
-
 
 async def upsert_vinculacion_from_oauth(
     db: AsyncSession,
@@ -193,7 +183,6 @@ async def upsert_vinculacion_from_oauth(
     await db.refresh(vinculacion)
     return vinculacion
 
-
 async def get_valid_access_token(db: AsyncSession, propietario_id: UUID) -> VinculacionMP:
     stmt = select(VinculacionMP).where(VinculacionMP.usuario_id == propietario_id)
     vinculacion = (await db.execute(stmt)).scalar_one_or_none()
@@ -223,14 +212,12 @@ async def get_valid_access_token(db: AsyncSession, propietario_id: UUID) -> Vinc
 
     return vinculacion
 
-
 def get_excluded_payment_types() -> list[dict[str, str]]:
     raw = (settings.MP_EXCLUDED_PAYMENT_TYPES or "credit_card").split(",")
     ids = [item.strip() for item in raw if item.strip()]
     if "credit_card" not in ids:
         ids.append("credit_card")
     return [{"id": payment_type_id} for payment_type_id in ids]
-
 
 async def create_direct_charge_preference(
     db: AsyncSession,
@@ -262,6 +249,12 @@ async def create_direct_charge_preference(
             "excluded_payment_types": excluded_types,
             "installments": 1,
         },
+        "back_urls": {
+            "success": "https://api.taxip.com.ar/docs", 
+            "failure": "https://api.taxip.com.ar/docs",
+            "pending": "https://api.taxip.com.ar/docs"
+        },
+        "auto_return": "approved",
     }
 
     if settings.MP_WEBHOOK_URL:
@@ -294,17 +287,11 @@ async def create_direct_charge_preference(
         "excluded_payment_types": [item["id"] for item in excluded_types],
     }
 
-
 def verify_webhook_signature(
     x_signature: Optional[str],
     x_request_id: Optional[str],
     data_id: Optional[str],
 ) -> bool:
-    """
-    Valida la firma HMAC-SHA256 enviada por Mercado Pago en el header x-signature
-    (formato: 'ts=<timestamp>,v1=<hash>'). Si MP_WEBHOOK_SECRET no esta configurado,
-    rechaza por seguridad en entornos que requieran firma.
-    """
     if not settings.MP_WEBHOOK_SECRET or not x_signature or not data_id:
         return False
 
@@ -333,7 +320,6 @@ def verify_webhook_signature(
 
     return hmac.compare_digest(expected_hmac, v1.lower())
 
-
 async def fetch_payment_by_id(payment_id: str, access_token: Optional[str] = None) -> dict[str, Any]:
     if not access_token:
         raise MercadoPagoError(
@@ -347,6 +333,111 @@ async def fetch_payment_by_id(payment_id: str, access_token: Optional[str] = Non
             return {}
         return resp.json() if resp.content else {}
 
-
 def serialize_raw_payload(payload: dict[str, Any]) -> str:
     return json.dumps(payload, separators=(",", ":"), ensure_ascii=True)
+
+async def create_dynamic_qr_order(
+    db: AsyncSession,
+    propietario_id: UUID,
+    monto: float,
+    titulo: str,
+    external_reference: str,
+) -> dict[str, Any]:
+    """
+    Crea una Order en Mercado Pago para generar un QR dinámico.
+    Usa el token de Marketplace (app 4039...) porque el flujo OAuth de la app 4866...
+    no tiene permisos para operar con la caja creada.
+    """
+    # Usamos el token de Marketplace (app 4039...)
+    access_token = settings.MP_MARKETPLACE_ACCESS_TOKEN
+    if not access_token:
+        raise MercadoPagoError("Falta configurar MP_MARKETPLACE_ACCESS_TOKEN", status_code=500)
+
+    external_pos_id = "TAXIPCHOFER3866150712"
+
+    order_payload = {
+        "type": "qr",
+        "total_amount": f"{monto:.2f}",
+        "external_reference": external_reference[:64],
+        "description": titulo,
+        "expiration_time": "PT15M",
+        "config": {
+            "qr": {
+                "external_pos_id": external_pos_id,
+                "mode": "dynamic"
+            }
+        },
+        "transactions": {
+            "payments": [
+                {
+                    "amount": f"{monto:.2f}"
+                }
+            ]
+        }
+    }
+
+    headers = {
+        "Authorization": f"Bearer {access_token}",
+        "Content-Type": "application/json",
+        "X-Idempotency-Key": str(uuid.uuid4()),
+    }
+
+    async with httpx.AsyncClient(timeout=20.0) as client:
+        resp = await client.post(MP_ORDERS_URL, headers=headers, json=order_payload)
+        data = resp.json() if resp.content else {}
+        
+        if resp.status_code >= 400:
+            # Logueamos el error exacto de Mercado Pago
+            logger.error(f"MP Orders Error: {resp.status_code} - {data}")
+            
+            error_msg = "Error desconocido"
+            if isinstance(data.get("errors"), list) and len(data["errors"]) > 0:
+                error_msg = data["errors"][0].get("message", str(data))
+            elif data.get("message"):
+                error_msg = data["message"]
+            else:
+                error_msg = str(data)
+                
+            raise MercadoPagoError(
+                f"MP Error: {error_msg}",
+                status_code=502,
+                payload=data,
+            )
+
+    qr_data = data.get("type_response", {}).get("qr_data")
+    
+    # Devolvemos un mock de vinculación para que el router no falle
+    vinculacion_mock = type("VinculacionMock", (), {"mp_user_id": 3866150712})()
+    
+    return {
+        "vinculacion": vinculacion_mock,
+        "order": data,
+        "qr_data": qr_data,
+    }
+
+    async with httpx.AsyncClient(timeout=20.0) as client:
+        resp = await client.post(MP_ORDERS_URL, headers=headers, json=order_payload)
+        data = resp.json() if resp.content else {}
+        
+        if resp.status_code >= 400:
+            error_msg = "Error desconocido"
+            if isinstance(data.get("errors"), list) and len(data["errors"]) > 0:
+                error_msg = data["errors"][0].get("message", str(data))
+            elif data.get("message"):
+                error_msg = data["message"]
+            else:
+                error_msg = str(data)
+                
+            raise MercadoPagoError(
+                f"MP Error: {error_msg}",
+                status_code=502,
+                payload=data,
+            )
+
+    qr_data = data.get("type_response", {}).get("qr_data")
+    
+    return {
+        "vinculacion": type("VinculacionMock", (), {"mp_user_id": 3866150712})(),
+        "order": data,
+        "qr_data": qr_data,
+    }

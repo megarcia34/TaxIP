@@ -78,6 +78,7 @@ class Settings(BaseSettings):
     MP_WEBHOOK_URL: str = "https://decor-aberdeen-mambo-liable.trycloudflare.com/api/pagos/webhook/mercadopago"
     MP_WEBHOOK_SECRET: str = ""
     MP_EXCLUDED_PAYMENT_TYPES: str = "credit_card"
+    MP_MARKETPLACE_ACCESS_TOKEN: str = ""  # <--- Declarada dentro de la clase
     
     model_config = SettingsConfigDict(env_file=".env", extra="ignore")
 

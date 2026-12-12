@@ -23,6 +23,7 @@ from app.services.mercadopago_service import (
     MercadoPagoError,
     build_authorization_url,
     create_direct_charge_preference,
+    create_dynamic_qr_order,
     exchange_authorization_code,
     fetch_payment_by_id,
     parse_oauth_state,
@@ -110,7 +111,6 @@ async def mp_status(
         expires_at=vinculacion.expires_at,
     )
 
-
 @router.post("/mp/cobro-directo", response_model=MPCobroDirectoResponse)
 async def mp_cobro_directo(
     request: MPCobroDirectoRequest,
@@ -124,9 +124,12 @@ async def mp_cobro_directo(
     if request.viaje_id is not None:
         prop_res = await db.execute(
             text("""
-                SELECT vs.control_base_id, v.propietario_id
+                SELECT vs.control_base_id, cv.propietario_id
                 FROM trip.viaje_solicitado vs
-                LEFT JOIN fleet.vehiculo v ON v.id = vs.vehiculo_id
+                LEFT JOIN fleet.contrato_vehiculo cv 
+                    ON cv.vehiculo_id = vs.vehiculo_id 
+                    AND cv.activo = true 
+                    AND cv.estado_contrato = 'ACTIVO'
                 WHERE vs.id = :viaje_id
             """),
             {"viaje_id": request.viaje_id},
@@ -140,7 +143,6 @@ async def mp_cobro_directo(
         cb_id = prop_row[0]
         propietario_real = prop_row[1]
 
-        # Validación de seguridad: evitar que se cobre a otro propietario
         if propietario_real is not None and request.propietario_id != propietario_real:
             raise HTTPException(
                 status_code=status.HTTP_403_FORBIDDEN,
@@ -148,30 +150,29 @@ async def mp_cobro_directo(
             )
 
     try:
-        result = await create_direct_charge_preference(
+        # LLAMAMOS A LA NUEVA FUNCIÓN DE QR DINÁMICO
+        result = await create_dynamic_qr_order(
             db=db,
             propietario_id=request.propietario_id,
             monto=float(request.monto),
             titulo=request.titulo,
             external_reference=external_ref,
-            payer_email=request.payer_email,
         )
     except MercadoPagoError as exc:
         raise HTTPException(status_code=exc.status_code, detail=exc.message) from exc
 
-    pref = result["preference"]
+    order = result["order"]
     vinculacion: VinculacionMP = result["vinculacion"]
-    preference_id = str(pref.get("id") or "")
-    init_point = str(pref.get("init_point") or "")
-    sandbox_init_point = pref.get("sandbox_init_point")
+    order_id = str(order.get("id") or "")
+    qr_data = result["qr_data"]
 
-    if not preference_id or not init_point:
+    if not order_id or not qr_data:
         raise HTTPException(
             status_code=status.HTTP_502_BAD_GATEWAY,
-            detail="Mercado Pago no devolvio preference_id o init_point",
+            detail="Mercado Pago no devolvió order_id o qr_data",
         )
 
-    # Registrar/actualizar qr_cobro con pasarela mercadopago
+    # Registrar qr_cobro con pasarela mercadopago
     if request.viaje_id is not None and cb_id:
         await db.execute(
             text("""
@@ -181,32 +182,32 @@ async def mp_cobro_directo(
                 )
                 VALUES (
                     gen_random_uuid(), :viaje_id, :token, :monto, 'mercadopago', 'pendiente',
-                    :url_pago, :ext_ref, NOW(), NOW() + INTERVAL '30 minutes', :cb_id
+                    NULL, :ext_ref, NOW(), NOW() + INTERVAL '15 minutes', :cb_id
                 )
             """),
             {
                 "viaje_id": request.viaje_id,
-                "token": preference_id,
+                "token": order_id,  # Guardamos el order_id como token
                 "monto": request.monto,
-                "url_pago": init_point,
                 "ext_ref": external_ref,
                 "cb_id": cb_id,
             },
         )
         await db.commit()
 
+    # RESPUESTA MODIFICADA: Devolvemos qr_data para que la app dibuje el QR
     return MPCobroDirectoResponse(
-        preference_id=preference_id,
-        init_point=init_point,
-        sandbox_init_point=sandbox_init_point,
+        preference_id=order_id,       # Reutilizamos el campo para el order_id
+        init_point="",                # Ya no se usa con Orders API
+        sandbox_init_point="",        # Ya no se usa con Orders API
+        qr_data=qr_data,              # <--- CAMPO NUEVO
         external_reference=external_ref,
         propietario_id=request.propietario_id,
-        mp_user_id=vinculacion.mp_user_id,
-        excluded_payment_types=result["excluded_payment_types"],
+        mp_user_id=vinculacion.mp_user_id,        
+        excluded_payment_types=[],    # Orders API maneja esto diferente
         monto=request.monto,
         moneda="ARS",
     )
-
 
 @router.post("/webhook/mercadopago", response_model=MPWebhookResponse)
 async def mp_webhook(

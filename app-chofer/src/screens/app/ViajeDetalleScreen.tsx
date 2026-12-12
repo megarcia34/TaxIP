@@ -227,8 +227,7 @@ export default function ViajeEnCursoScreen() {
       ]
     );
   };
-
-  const confirmarFinalizar = async () => {
+    const confirmarFinalizar = async () => {
     if (!id) return;
     setLoading(true);
     setError(null);
@@ -249,8 +248,17 @@ export default function ViajeEnCursoScreen() {
         mensaje,
         [
           {
-            text: 'OK',
-            onPress: () => navigation.replace('ViajeCalle'),
+            text: 'Ir a cobrar',
+            onPress: () => {
+              // Usamos el propietario_id de prueba (hasta que lo agreguemos en el backend)
+              const propietarioId = (resultado as any).propietario_id || '36650e7a-5fa7-4702-a43f-5cc78e05fb38';
+              
+              navigation.replace('Cobro', {
+                viajeId: resultado.viaje_id,
+                monto: resultado.precio_final,
+                propietarioId: propietarioId,
+              });
+            },
           },
         ],
         { cancelable: false }

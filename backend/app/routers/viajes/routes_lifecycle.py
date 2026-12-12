@@ -522,20 +522,25 @@ async def finalizar_viaje(
     # ------------------------------------------------------------
     ctx_query = text("""
         SELECT
-            estado,
-            chofer_vehiculo_id,
-            precio_estimado,
-            distancia_metros,
-            tiempo_estimado_segundos,
-            tipo_vehiculo_solicitado,
-            moneda,
-            iniciado_en,
-            ST_Y(origen::geometry) AS origen_lat,
-            ST_X(origen::geometry) AS origen_lng,
-            ST_Y(destino::geometry) AS destino_lat,
-            ST_X(destino::geometry) AS destino_lng
-        FROM trip.viaje_solicitado
-        WHERE id = :viaje_id AND control_base_id = :control_base_id
+            vs.estado,
+            vs.chofer_vehiculo_id,
+            vs.precio_estimado,
+            vs.distancia_metros,
+            vs.tiempo_estimado_segundos,
+            vs.tipo_vehiculo_solicitado,
+            vs.moneda,
+            vs.iniciado_en,
+            ST_Y(vs.origen::geometry) AS origen_lat,
+            ST_X(vs.origen::geometry) AS origen_lng,
+            ST_Y(vs.destino::geometry) AS destino_lat,
+            ST_X(vs.destino::geometry) AS destino_lng,
+            cv.propietario_id
+        FROM trip.viaje_solicitado vs
+        LEFT JOIN fleet.contrato_vehiculo cv
+            ON cv.vehiculo_id = vs.vehiculo_id
+            AND cv.activo = true
+            AND cv.estado_contrato = 'ACTIVO'
+        WHERE vs.id = :viaje_id AND vs.control_base_id = :control_base_id
         LIMIT 1
     """)
     ctx = (await db.execute(ctx_query, {
@@ -559,6 +564,7 @@ async def finalizar_viaje(
         origen_lng,
         destino_lat,
         destino_lng,
+        propietario_id,
     ) = ctx
 
     # ------------------------------------------------------------
@@ -790,6 +796,7 @@ async def finalizar_viaje(
         "moneda": moneda_final,
         "desglose": desglose,
         "precio_calculado_con": precio_calculado_con,
+        "propietario_id": str(propietario_id) if propietario_id else None,
     }
 
 
