@@ -13,7 +13,7 @@ services:
     volumes:
       - postgres_data:/var/lib/postgresql/data
     ports:
-      - "5432:5432"
+      - "127.0.0.1:5432:5432"
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U ${DB_USER} -d ${DB_NAME}"]
       interval: 5s
@@ -29,16 +29,17 @@ services:
         condition: service_healthy
     env_file:
       - .env
-    environment:
+    environment:        
       MP_APP_ID: "4866870622732729"
       MP_CLIENT_ID: "4866870622732729"
       MP_CLIENT_SECRET: "s0cFANyPbW9FEmWxudQXX6cSE3IEndBW"
-      MP_REDIRECT_URI: "https://vmi3714439.tailaee576.ts.net/api/pagos/mp/callback"
-      MP_WEBHOOK_URL: "https://vmi3714439.tailaee576.ts.net/api/pagos/webhook/mercadopago"
+      MP_REDIRECT_URI: "https://api.taxip.com.ar/api/pagos/mp/callback"
+      MP_WEBHOOK_URL: "https://api.taxip.com.ar/api/pagos/webhook/mercadopago"
       MP_WEBHOOK_SECRET: "815e6b7231d7b5d23021cbe99fe8136463d5e8821dd18a790633f0feb9a34390"
+      MP_MARKETPLACE_ACCESS_TOKEN: "APP_USR-403970196602734-112110-9a7eb9e4e5c3ccd0d9e3389792bcb58d-3866150712"
       MP_EXCLUDED_PAYMENT_TYPES: "credit_card"
     ports:
-       - "8000:8000"
+       - "127.0.0.1:8000:8000"
     volumes:
       - ./backend:/app
       - ./backend/uploads:/app/uploads
@@ -47,18 +48,18 @@ services:
     build:
       context: ./dashboard
       args:
-        NEXT_PUBLIC_API_URL: http://147.93.4.216:8000
+        NEXT_PUBLIC_API_URL: https://api.taxip.com.ar
         NEXT_PUBLIC_GOOGLE_MAPS_API_KEY: AIzaSyBI3_ZcSKrsbz9xKUWJGNGazgIQwshVz6o
         NEXT_PUBLIC_CLOUDINARY_CLOUD_NAME: sfy4qupi
         NEXT_PUBLIC_CLOUDINARY_UPLOAD_PRESET: documentos_preset
     container_name: taxip_dashboard
     restart: always
     ports:
-      - "3000:3000"
+      - "127.0.0.1:3000:3000"
     environment:
       - TZ=America/Argentina/Buenos_Aires
-      - NEXT_PUBLIC_API_URL=http://147.93.4.216:8000
-      - NEXTAUTH_URL=http://147.93.4.216:3000
+      - NEXT_PUBLIC_API_URL=https://api.taxip.com.ar
+      - NEXTAUTH_URL=https://app.taxip.com.ar
       - NEXTAUTH_SECRET=TaxipNextAuthSecretSuperSeguro2026
       - AUTH_TRUST_HOST=true
       - BACKEND_INTERNAL_URL=http://backend:8000
@@ -73,18 +74,20 @@ services:
     build:
       context: ./landing
       args:
-        NEXT_PUBLIC_API_URL: http://147.93.4.216:8000
-        NEXT_PUBLIC_DASHBOARD_URL: http://147.93.4.216:3000
+        NEXT_PUBLIC_API_URL: https://api.taxip.com.ar
+        NEXT_PUBLIC_DASHBOARD_URL: https://app.taxip.com.ar
         NEXT_PUBLIC_GOOGLE_MAPS_API_KEY: AIzaSyBI3_ZcSKrsbz9xKUWJGNGazgIQwshVz6o
+        NEXT_PUBLIC_WHATSAPP_NUMBER: "5493815044901"
     container_name: taxip_landing
     restart: always
     ports:
-      - "3001:3000"
+      - "127.0.0.1:3001:3000"
     environment:
       - TZ=America/Argentina/Buenos_Aires
-      - NEXT_PUBLIC_API_URL=http://147.93.4.216:8000
-      - NEXT_PUBLIC_DASHBOARD_URL=http://147.93.4.216:3000
+      - NEXT_PUBLIC_API_URL=https://api.taxip.com.ar
+      - NEXT_PUBLIC_DASHBOARD_URL=https://app.taxip.com.ar
       - NEXT_PUBLIC_GOOGLE_MAPS_API_KEY=AIzaSyBI3_ZcSKrsbz9xKUWJGNGazgIQwshVz6o
+      - NEXT_PUBLIC_WHATSAPP_NUMBER=5493815044901
     depends_on:
       - backend
 
