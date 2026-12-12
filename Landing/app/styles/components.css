@@ -118,3 +118,126 @@
   .grid-3 { grid-template-columns: repeat(3, 1fr); }
   .grid-4 { grid-template-columns: repeat(4, 1fr); }
 }
+/* ============================================ */
+/* WHATSAPP FLOATING BUTTON                      */
+/* ============================================ */
+.whatsapp-float {
+  position: fixed;
+  bottom: 1.5rem;
+  z-index: 40;
+  width: 3.5rem;
+  height: 3.5rem;
+  border-radius: 9999px;
+  background-color: #25D366;
+  color: #ffffff;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  box-shadow: 0 10px 25px rgba(37, 211, 102, 0.4);
+  transition: transform 0.3s ease, box-shadow 0.3s ease;
+}
+
+/* Posición derecha (por defecto) */
+.whatsapp-float-right {
+  right: 1.5rem;
+}
+
+/* Posición izquierda (opcional) */
+.whatsapp-float-left {
+  left: 1.5rem;
+}
+
+.whatsapp-float:hover {
+  transform: scale(1.1);
+  box-shadow: 0 15px 35px rgba(37, 211, 102, 0.55);
+}
+
+.whatsapp-float svg {
+  width: 1.75rem;
+  height: 1.75rem;
+  fill: currentColor;
+  position: relative;
+  z-index: 2;
+}
+
+/* Punto de notificación animado */
+.whatsapp-float-ping {
+  position: absolute;
+  top: 0;
+  right: 0;
+  width: 0.75rem;
+  height: 0.75rem;
+  pointer-events: none;
+}
+
+.whatsapp-float-ping::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: 9999px;
+  background: #ffffff;
+  opacity: 0.75;
+  animation: whatsapp-ping 1.5s cubic-bezier(0, 0, 0.2, 1) infinite;
+}
+
+.whatsapp-float-ping::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: 9999px;
+  background: #ffffff;
+}
+
+@keyframes whatsapp-ping {
+  75%, 100% {
+    transform: scale(2);
+    opacity: 0;
+  }
+}
+
+/* Tooltip al hacer hover (solo desktop) */
+.whatsapp-float-tooltip {
+  position: absolute;
+  right: calc(100% + 0.75rem);
+  top: 50%;
+  transform: translateY(-50%);
+  padding: 0.5rem 0.75rem;
+  background: #1A1A1A;
+  color: #ffffff;
+  font-size: 0.875rem;
+  font-weight: 500;
+  border-radius: 0.5rem;
+  white-space: nowrap;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.2s ease;
+}
+
+/* Invertir tooltip si el botón está a la izquierda */
+.whatsapp-float-left .whatsapp-float-tooltip {
+  right: auto;
+  left: calc(100% + 0.75rem);
+}
+
+.whatsapp-float:hover .whatsapp-float-tooltip {
+  opacity: 1;
+}
+
+/* Ajustes mobile */
+@media (max-width: 768px) {
+  .whatsapp-float-tooltip {
+    display: none;
+  }
+  
+  .whatsapp-float {
+    bottom: 1rem;
+  }
+  
+  .whatsapp-float-right {
+    right: 1rem;
+  }
+  
+  .whatsapp-float-left {
+    left: 1rem;
+  }
+}

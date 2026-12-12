@@ -6,7 +6,7 @@ import styles from "./page.module.css";
 
 export default function PropietariosPage() {
   // ✅ URL del Dashboard desde variable de entorno
-  const dashboardUrl = process.env.NEXT_PUBLIC_DASHBOARD_URL || "http://localhost:3000";
+  const dashboardUrl = process.env.NEXT_PUBLIC_DASHBOARD_URL || "https://app.taxip.com.ar";
 
   const beneficiosExtras = [
     { icon: "🛒", title: "Descuentos en comercios adheridos" },
@@ -43,7 +43,7 @@ export default function PropietariosPage() {
     }
   ];
 
-  const whatsappNumber = process.env.NEXT_PUBLIC_WHATSAPP_NUMBER || "5491123456789";
+  const whatsappNumber = process.env.NEXT_PUBLIC_WHATSAPP_NUMBER || "5493815344812";
   const whatsappUrl = `https://wa.me/${whatsappNumber}?text=Hola%2C%20quiero%20ser%20propietario%20en%20TAXIP`;
 
   return (
@@ -199,7 +199,7 @@ export default function PropietariosPage() {
         </div>
       </section>
 
-      {/* ============================================ */}
+{/* ============================================ */}
 {/* JARALLAX - ¿POR QUÉ ELEGIR TAXIP? */}
 {/* ============================================ */}
 <section className={styles["section-jarallax"]}>

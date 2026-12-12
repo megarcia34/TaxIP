@@ -42,11 +42,11 @@ export function Navbar() {
   };
 
   // Número de WhatsApp desde variables de entorno
-  const whatsappNumber = process.env.NEXT_PUBLIC_WHATSAPP_NUMBER || "5491123456789";
+  const whatsappNumber = process.env.NEXT_PUBLIC_WHATSAPP_NUMBER || "5493815044901";
   const whatsappUrl = `https://wa.me/${whatsappNumber}`;
 
   // URL base del Dashboard tomada de variables de entorno o fallback a IP pública
-  const dashboardUrl = "http://147.93.4.216:3000";
+  const dashboardUrl = process.env.NEXT_PUBLIC_DASHBOARD_URL || "https://app.taxip.com.ar";
 
   // Opciones del desplegable "Ingreso al Sistema"
   const loginOptions = [
